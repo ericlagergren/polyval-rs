@@ -79,7 +79,7 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
         };
         let h = {
             let mut prev = h;
-            let mut pow: [uint8x16_t; N] = array::from_fn(|_| unsafe { vdupq_n_u8(0) });
+            let mut pow: [uint8x16_t; N] = array::from_fn(|_| vdupq_n_u8(0));
             for (i, v) in pow.iter_mut().rev().enumerate() {
                 *v = h;
                 if i > 0 {
@@ -90,7 +90,7 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
             pow
         };
         Self {
-            y: unsafe { vdupq_n_u8(0) },
+            y: vdupq_n_u8(0),
             h,
         }
     }
@@ -136,9 +136,9 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
                 let uint8x16x4_t(m0, m1, m2, m3) = unsafe { vld1q_u8_x4(lhs.as_ptr().cast()) };
                 let uint8x16x4_t(m4, m5, m6, m7) = unsafe { vld1q_u8_x4(rhs.as_ptr().cast()) };
 
-                let mut h = unsafe { vdupq_n_u8(0) };
-                let mut m = unsafe { vdupq_n_u8(0) };
-                let mut l = unsafe { vdupq_n_u8(0) };
+                let mut h = vdupq_n_u8(0);
+                let mut m = vdupq_n_u8(0);
+                let mut l = vdupq_n_u8(0);
 
                 macro_rules! karatsuba_xor {
                     ($m:expr, $idx:expr) => {
@@ -221,12 +221,8 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
 #[inline]
 #[target_feature(enable = "neon")]
 unsafe fn swap_bytes(x: uint8x16_t) -> uint8x16_t {
-    // SAFETY: These intrinsics require the `neon` target
-    // feature, which we have.
-    unsafe {
-        let x = vrev64q_u8(x);
-        vextq_u8(x, x, 8)
-    }
+    let x = vrev64q_u8(x);
+    vextq_u8(x, x, 8)
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -335,7 +331,7 @@ unsafe fn karatsuba2(h: uint8x16_t, m: uint8x16_t, l: uint8x16_t) -> (uint8x16_t
     // l1 ^= m0      // = l1^(m0^l0^h0)
     // h0 ^= l0 ^ m1 // = h0^(l0^m1^l1^h1)
     // h1 ^= l1      // = h1^(l1^m0^l0^h0)
-    let t = unsafe {
+    let t = {
         //   {m0, m1} ^ {l1, h0}
         // = {m0^l1, m1^h0}
         let t0 = veorq_u8(m, vextq_u8(l, h, 8));
@@ -350,22 +346,18 @@ unsafe fn karatsuba2(h: uint8x16_t, m: uint8x16_t, l: uint8x16_t) -> (uint8x16_t
     };
 
     // {m0^l1^h0^l0, l0}
-    let x01 = unsafe {
-        vextq_u8(
-            vextq_u8(l, l, 8), // {l1, l0}
-            t,
-            8,
-        )
-    };
+    let x01 = vextq_u8(
+        vextq_u8(l, l, 8), // {l1, l0}
+        t,
+        8,
+    );
 
     // {h1, m1^h0^h1^l1}
-    let x23 = unsafe {
-        vextq_u8(
-            t,
-            vextq_u8(h, h, 8), // {h1, h0}
-            8,
-        )
-    };
+    let x23 = vextq_u8(
+        t,
+        vextq_u8(h, h, 8), // {h1, h0}
+        8,
+    );
 
     (x23, x01)
 }
@@ -383,13 +375,11 @@ unsafe fn mont_reduce(x23: uint8x16_t, x01: uint8x16_t) -> uint8x16_t {
     //    [C1:C0] = B0 • poly
     //    [D1:D0] = [B0 ⊕ C1 : B1 ⊕ C0]
     // Output: [D1 ⊕ X3 : D0 ⊕ X2]
-    let poly = unsafe {
-        vreinterpretq_u8_p128(1 << 127 | 1 << 126 | 1 << 121 | 1 << 63 | 1 << 62 | 1 << 57)
-    };
+    let poly = vreinterpretq_u8_p128(1 << 127 | 1 << 126 | 1 << 121 | 1 << 63 | 1 << 62 | 1 << 57);
     let a = unsafe { pmull(x01, poly) };
-    let b = unsafe { veorq_u8(x01, vextq_u8(a, a, 8)) };
+    let b = veorq_u8(x01, vextq_u8(a, a, 8));
     let c = unsafe { pmull2(b, poly) };
-    unsafe { veorq_u8(x23, veorq_u8(c, b)) }
+    veorq_u8(x23, veorq_u8(c, b))
 }
 
 /// Multiplies the low bits in `a` and `b`.
@@ -400,15 +390,11 @@ unsafe fn mont_reduce(x23: uint8x16_t, x01: uint8x16_t) -> uint8x16_t {
 #[inline]
 #[target_feature(enable = "neon,aes")]
 unsafe fn pmull(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t {
-    // SAFETY: These intrinsics require the `neon` and `aes`
-    // target features, which we have.
-    unsafe {
-        let p = vmull_p64(
-            vgetq_lane_u64(vreinterpretq_u64_u8(a), 0),
-            vgetq_lane_u64(vreinterpretq_u64_u8(b), 0),
-        );
-        vreinterpretq_u8_p128(p)
-    }
+    let p = vmull_p64(
+        vgetq_lane_u64(vreinterpretq_u64_u8(a), 0),
+        vgetq_lane_u64(vreinterpretq_u64_u8(b), 0),
+    );
+    vreinterpretq_u8_p128(p)
 }
 
 /// Multiplies the high bits in `a` and `b`.
@@ -419,15 +405,11 @@ unsafe fn pmull(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t {
 #[inline]
 #[target_feature(enable = "neon,aes")]
 unsafe fn pmull2(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t {
-    // SAFETY: These intrinsics require the `neon` and `aes`
-    // target features, which we have.
-    unsafe {
-        let p = vmull_p64(
-            vgetq_lane_u64(vreinterpretq_u64_u8(a), 1),
-            vgetq_lane_u64(vreinterpretq_u64_u8(b), 1),
-        );
-        vreinterpretq_u8_p128(p)
-    }
+    let p = vmull_p64(
+        vgetq_lane_u64(vreinterpretq_u64_u8(a), 1),
+        vgetq_lane_u64(vreinterpretq_u64_u8(b), 1),
+    );
+    vreinterpretq_u8_p128(p)
 }
 
 #[cfg(test)]

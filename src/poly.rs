@@ -249,6 +249,8 @@ mod tests {
     #[cfg(feature = "experimental")]
     #[test]
     fn test_export_reset() {
+        use crate::Export;
+
         let key = hex!("25629347589242761d31f826ba4b757b");
         let b1 = hex!("4f4f95668c83dfb6401762bb2d01a262");
         let b2 = hex!("d1a24ddd2721d006bbe45f20d3c9f362");

@@ -1,5 +1,7 @@
 //! Benchmarks.
 
+#![allow(missing_docs)]
+
 use core::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -43,14 +45,14 @@ fn benchmark<H: Hash>(c: &mut Criterion, name: &str) {
             |b, &size| {
                 let data = vec![0; size];
                 b.iter(|| {
-                    black_box(black_box(&mut m).update_padded(black_box(&data)));
+                    black_box(&mut m).update_padded(black_box(&data));
                 });
             },
         );
     }
 
     for size in sizes {
-        let size = size - 1;
+        let size = size.saturating_sub(1);
         g.throughput(Throughput::Bytes(size as u64));
         g.bench_with_input(
             BenchmarkId::new("unaligned/update_padded", size),
@@ -58,7 +60,7 @@ fn benchmark<H: Hash>(c: &mut Criterion, name: &str) {
             |b, &size| {
                 let data = vec![0; size];
                 b.iter(|| {
-                    black_box(black_box(&mut m).update_padded(black_box(&data)));
+                    black_box(&mut m).update_padded(black_box(&data));
                 });
             },
         );

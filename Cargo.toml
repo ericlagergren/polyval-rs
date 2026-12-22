@@ -1,6 +1,6 @@
 [package]
 name = "polyhash"
-version = "0.3.2"
+version = "0.4.0"
 description = """
 POLYVAL and GHASH per RFC 8452.
 """
@@ -44,6 +44,9 @@ default = ["zeroize"]
 # Experimental features NOT covered by semver.
 experimental = []
 
+# Enable GHASH.
+ghash = []
+
 # Enable the software-only backend.
 soft = []
 
@@ -59,10 +62,10 @@ subtle = { version = "2.6", default-features = false, features = ["core_hint_bla
 zeroize = { version = "1.8", default-features = false, optional = true }
 
 [target.'cfg(any(target_arch = "aarch64", target_arch = "x86_64", target_arch = "x86"))'.dependencies]
-cpufeatures = { version = ">=0.2.15", default-features = false }
+cpufeatures = { version = "0.3", default-features = false }
 
 [dev-dependencies]
-polyhash = { path = ".", features = ["experimental"] }
+polyhash = { path = ".", features = ["experimental", "ghash"] }
 
 hex = { version = "0.4", features = ["serde"] }
 hex-literal = { version = "0.4" }

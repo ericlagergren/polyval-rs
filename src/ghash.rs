@@ -1,5 +1,8 @@
 //! GHASH.
 
+#![cfg(feature = "ghash")]
+#![cfg_attr(docsrs, doc(cfg(feature = "ghash")))]
+
 use crate::{
     backend::{Big, Small, GHASH},
     impl_hash, impl_state,

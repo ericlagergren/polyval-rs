@@ -4,7 +4,7 @@ mod x86;
 
 use core::{fmt, mem::ManuallyDrop, slice};
 
-#[cfg(feature = "zeroize")]
+#[cfg(all(feature = "zeroize", any(test, feature = "experimental")))]
 use zeroize::Zeroize;
 
 cfg_if::cfg_if! {
@@ -24,6 +24,7 @@ cfg_if::cfg_if! {
 
 use crate::{BLOCK_SIZE, KEY_SIZE};
 
+#[cfg(feature = "ghash")]
 pub const GHASH: bool = true;
 pub const POLYVAL: bool = false;
 
@@ -55,11 +56,12 @@ impl imp::FieldElement {
 /// ```text
 /// x^128 + x^127 + x^126 + x^121 + 1
 /// ```
+#[cfg(any(test, feature = "experimental"))]
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(transparent)]
 pub struct FieldElement(imp::FieldElement);
 
-#[cfg(feature = "zeroize")]
+#[cfg(all(feature = "zeroize", any(test, feature = "experimental")))]
 impl Zeroize for FieldElement {
     #[inline]
     fn zeroize(&mut self) {

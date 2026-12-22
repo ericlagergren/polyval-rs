@@ -15,7 +15,10 @@ use core::slice;
 pub use subtle::Choice;
 use subtle::ConstantTimeEq;
 
-pub use crate::poly::{Polyval, PolyvalLite, PolyvalState};
+#[cfg(feature = "experimental")]
+#[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
+pub use crate::poly::PolyvalState;
+pub use crate::poly::{Polyval, PolyvalLite};
 
 /// The size in bytes of a POLYVAL (or GHASH) key.
 pub const KEY_SIZE: usize = 16;
@@ -61,14 +64,20 @@ macro_rules! impl_state {
     ($name:ident, $endian:ident) => {
         /// Saved hash state.
         #[derive(Clone, Default)]
+        #[cfg(feature = "experimental")]
+        #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
         pub struct $name {
             pub(crate) y: $crate::backend::FieldElement,
         }
 
         #[cfg(feature = "zeroize")]
         #[cfg_attr(docsrs, doc(cfg(feature = "zeroize")))]
+        #[cfg(feature = "experimental")]
+        #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
         impl ::zeroize::ZeroizeOnDrop for $name {}
 
+        #[cfg(feature = "experimental")]
+        #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
         impl Drop for $name {
             #[inline]
             fn drop(&mut self) {
@@ -82,6 +91,8 @@ macro_rules! impl_state {
             }
         }
 
+        #[cfg(feature = "experimental")]
+        #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
         impl ::core::fmt::Debug for $name {
             fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                 f.debug_struct(stringify!($name)).finish_non_exhaustive()
@@ -175,23 +186,6 @@ macro_rules! impl_hash {
                 ::subtle::ConstantTimeEq::ct_eq(&self.tag(), expected_tag)
             }
 
-            /// Exports the current state.
-            #[inline]
-            #[cfg(feature = "experimental")]
-            #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
-            pub fn export(&self) -> State {
-                let y = self.0.export();
-                State { y }
-            }
-
-            /// Resets the hash to `state`.
-            #[inline]
-            #[cfg(feature = "experimental")]
-            #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
-            pub fn reset(&mut self, state: &State) {
-                self.0.reset(state.y)
-            }
-
             /// Returns the current authentication tag without
             /// consuming the hash.
             #[inline]
@@ -199,6 +193,23 @@ macro_rules! impl_hash {
             #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
             pub fn current_tag(&self) -> $crate::Tag {
                 $crate::Tag(self.0.tag())
+            }
+        }
+
+        #[cfg(feature = "experimental")]
+        #[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
+        impl $crate::Export for $name {
+            type State = State;
+
+            #[inline]
+            fn export(&self) -> Self::State {
+                let y = self.0.export();
+                State { y }
+            }
+
+            #[inline]
+            fn reset(&mut self, state: &Self::State) {
+                self.0.reset(state.y)
             }
         }
 
@@ -226,3 +237,16 @@ macro_rules! impl_hash {
     };
 }
 pub(crate) use impl_hash;
+
+/// Implemented by hashes that can export their state.
+#[cfg(feature = "experimental")]
+#[cfg_attr(docsrs, doc(cfg(feature = "experimental")))]
+pub trait Export {
+    /// The exported state.
+    type State;
+
+    /// Exports the current state.
+    fn export(&self) -> Self::State;
+    /// Resets the hash to `state`.
+    fn reset(&mut self, state: &Self::State);
+}
