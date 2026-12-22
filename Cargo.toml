@@ -1,6 +1,6 @@
 [package]
 name = "polyhash"
-version = "0.3.1"
+version = "0.3.2"
 description = """
 POLYVAL and GHASH per RFC 8452.
 """

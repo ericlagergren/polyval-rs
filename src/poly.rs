@@ -245,4 +245,23 @@ mod tests {
             assert_eq!(got, want, "#{i}: (lite) {}", tc.description);
         }
     }
+
+    #[cfg(feature = "experimental")]
+    #[test]
+    fn test_export_reset() {
+        let key = hex!("25629347589242761d31f826ba4b757b");
+        let b1 = hex!("4f4f95668c83dfb6401762bb2d01a262");
+        let b2 = hex!("d1a24ddd2721d006bbe45f20d3c9f362");
+        let want = hex!("f7a3b47b846119fae5b7866cf5e5b77e");
+
+        let mut p = Polyval::new_unchecked(key);
+        p.update_block(b1);
+        let state: PolyvalState = p.export();
+        p.update_block(b2);
+        assert_eq!(&p.current_tag().0, want);
+
+        p.reset(&state);
+        p.update_block(b2);
+        assert_eq!(&p.tag().0, want);
+    }
 }

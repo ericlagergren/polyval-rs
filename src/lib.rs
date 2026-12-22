@@ -15,7 +15,7 @@ use core::slice;
 pub use subtle::Choice;
 use subtle::ConstantTimeEq;
 
-pub use crate::poly::{Polyval, PolyvalLite};
+pub use crate::poly::{Polyval, PolyvalLite, PolyvalState};
 
 /// The size in bytes of a POLYVAL (or GHASH) key.
 pub const KEY_SIZE: usize = 16;
