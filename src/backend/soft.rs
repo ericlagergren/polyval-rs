@@ -41,6 +41,15 @@ pub struct Backend<const GHASH: bool, const N: usize> {
     h: [FieldElement; N],
 }
 
+#[cfg(feature = "zeroize")]
+impl<const GHASH: bool, const N: usize> Zeroize for Backend<GHASH, N> {
+    #[inline]
+    fn zeroize(&mut self) {
+        self.y.zeroize();
+        self.h.zeroize();
+    }
+}
+
 impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     #[cfg_attr(feature = "soft", inline)]
     #[cfg_attr(not(feature = "soft"), cold)]

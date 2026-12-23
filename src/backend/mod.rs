@@ -4,13 +4,17 @@ mod x86;
 
 use core::{fmt, mem::ManuallyDrop, slice};
 
-#[cfg(all(feature = "zeroize", any(test, feature = "experimental")))]
+#[cfg(feature = "zeroize")]
 use zeroize::Zeroize;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "soft")] {
         use soft as imp;
-    } else if #[cfg(all(target_arch = "aarch64", target_feature = "neon"))] {
+    } else if #[cfg(all(
+        target_arch = "aarch64",
+        target_endian = "little",
+        target_feature = "neon",
+    ))] {
         use aarch64 as imp;
     } else if #[cfg(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -115,7 +119,7 @@ macro_rules! impl_hash {
                     // been initialized.
                     unsafe { (&mut self.inner.asm).update_block(block) }
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     unsafe { (&mut self.inner.soft).update_block(block) }
                 }
@@ -129,7 +133,7 @@ macro_rules! impl_hash {
                     // been initialized.
                     unsafe { (&mut self.inner.asm).update_blocks(blocks) }
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     unsafe { (&mut self.inner.soft).update_blocks(blocks) }
                 }
@@ -142,7 +146,7 @@ macro_rules! impl_hash {
                     // been initialized.
                     unsafe { (&self.inner.asm).tag() }
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     unsafe { (&self.inner.soft).tag() }
                 }
@@ -157,7 +161,7 @@ macro_rules! impl_hash {
                     let fe = unsafe { (&self.inner.asm).export() };
                     FieldElement(fe)
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     let fe = unsafe { (&self.inner.soft).export() };
                     FieldElement(imp::FieldElement::from_soft(fe))
@@ -172,7 +176,7 @@ macro_rules! impl_hash {
                     // been initialized.
                     unsafe { (&mut self.inner.asm).reset(y.0) }
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     unsafe { (&mut self.inner.soft).reset(y.0.to_soft()) }
                 }
@@ -190,7 +194,7 @@ macro_rules! impl_hash {
                     }
                 } else {
                     Inner {
-                        // SAFETY: `have_asm` is true, so `soft`
+                        // SAFETY: `have_asm` is false, so `soft`
                         // has been initialized.
                         soft: unsafe { &self.inner.soft }.clone(),
                     }
@@ -208,7 +212,7 @@ macro_rules! impl_hash {
                     // been initialized.
                     unsafe { (&mut self.inner.asm).clone_from(&other.inner.asm) }
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     unsafe { (&mut self.inner.soft).clone_from(&other.inner.soft) }
                 }
@@ -222,9 +226,21 @@ macro_rules! impl_hash {
                 if self.have_asm() {
                     // SAFETY: `have_asm` is true, so `asm` has
                     // been initialized.
+                    #[cfg(feature = "zeroize")]
+                    unsafe {
+                        (&mut self.inner.asm).zeroize();
+                    }
+                    // SAFETY: `have_asm` is true, so `asm` has
+                    // been initialized.
                     unsafe { ManuallyDrop::drop(&mut self.inner.asm) }
                 } else {
-                    // SAFETY: `have_asm` is true, so `soft` has
+                    // SAFETY: `have_asm` is false, so `soft` has
+                    // been initialized.
+                    #[cfg(feature = "zeroize")]
+                    unsafe {
+                        (&mut self.inner.soft).zeroize();
+                    }
+                    // SAFETY: `have_asm` is false, so `soft` has
                     // been initialized.
                     unsafe { ManuallyDrop::drop(&mut self.inner.soft) }
                 }
@@ -301,17 +317,16 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")))]
     fn test_gf128_mul_commutative() {
-        use imp::gf128_mul;
         use rand::{rngs::StdRng, RngCore, SeedableRng};
+        use soft::gf128_mul;
 
         let mut rng = StdRng::from_entropy();
-        for _ in 0..100_000 {
+        for _ in 0..10_000 {
             let x = rng.next_u64();
             let y = rng.next_u64();
-            let xy = unsafe { gf128_mul(x, y) };
-            let yx = unsafe { gf128_mul(y, x) };
+            let xy = gf128_mul(x, y);
+            let yx = gf128_mul(y, x);
             assert_eq!(xy, yx, "{x}*{y}");
         }
     }

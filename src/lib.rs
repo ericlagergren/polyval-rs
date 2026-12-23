@@ -30,10 +30,25 @@ pub const BLOCK_SIZE: usize = 16;
 #[derive(Copy, Clone, Debug)]
 pub struct Tag(pub(crate) [u8; 16]);
 
+impl Tag {
+    /// Creates a new authentication tag from raw bytes.
+    #[inline]
+    pub const fn new(bytes: [u8; 16]) -> Self {
+        Self(bytes)
+    }
+}
+
 impl ConstantTimeEq for Tag {
     #[inline]
     fn ct_eq(&self, other: &Self) -> Choice {
         self.0.ct_eq(&other.0)
+    }
+}
+
+impl From<[u8; 16]> for Tag {
+    #[inline]
+    fn from(bytes: [u8; 16]) -> Self {
+        Self(bytes)
     }
 }
 
@@ -85,7 +100,9 @@ macro_rules! impl_state {
                     if #[cfg(feature = "zeroize")] {
                         ::zeroize::Zeroize::zeroize(&mut self.y);
                     } else {
-                        self.y = ::core::hint::black_box(Default::default());
+                        // SAFETY: `self.y` is valid for writes.
+                        unsafe { ::core::ptr::write_volatile(&mut self.y, Default::default()) };
+                        ::core::sync::atomic::compiler_fence(::core::sync::atomic::Ordering::SeqCst);
                     }
                 }
             }
@@ -170,6 +187,8 @@ macro_rules! impl_hash {
                     )]
                     block[..tail.len()].copy_from_slice(tail);
                     self.update_block(&block);
+                    #[cfg(feature = "zeroize")]
+                    ::zeroize::Zeroize::zeroize(&mut block);
                 }
             }
 
@@ -216,18 +235,6 @@ macro_rules! impl_hash {
         #[cfg(feature = "zeroize")]
         #[cfg_attr(docsrs, doc(cfg(feature = "zeroize")))]
         impl ::zeroize::ZeroizeOnDrop for $name {}
-
-        impl Drop for $name {
-            #[inline]
-            fn drop(&mut self) {
-                #[cfg(feature = "zeroize")]
-                // SAFETY: `self` is "flat" data and is not used
-                // after this point.
-                unsafe {
-                    zeroize::zeroize_flat_type(self);
-                }
-            }
-        }
 
         impl ::core::fmt::Debug for $name {
             fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {

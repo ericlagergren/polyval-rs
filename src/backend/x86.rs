@@ -27,8 +27,8 @@ use imp::{
     _mm_shuffle_ps, _mm_storeu_si128, _mm_unpacklo_epi64, _mm_xor_si128,
 };
 
-// NB: `pclmulqdq` implies `sse2`.
-cpufeatures::new!(have_pclmulqdq, "pclmulqdq");
+// NB: `pclmulqdq` + `ssse3` implies `sse2`.
+cpufeatures::new!(have_pclmulqdq, "pclmulqdq", "ssse3");
 
 #[derive(Copy, Clone, Debug)]
 pub(super) struct Token {
@@ -52,40 +52,12 @@ impl Token {
 ///
 /// # Safety
 ///
-/// The SSE2 target feature must be enabled.
+/// The SSE2 and SSSE3 target features must be enabled.
 #[inline]
-#[target_feature(enable = "sse2")]
-#[allow(clippy::undocumented_unsafe_blocks)]
+#[target_feature(enable = "sse2,ssse3")]
 unsafe fn swap_bytes(x: __m128i) -> __m128i {
-    if cfg!(target_feature = "sse3") {
-        // SAFETY: The `sse3` target feature is enabled.
-        unsafe { swap_bytes_sse3(x) }
-    } else {
-        // Otherwise, just do whatever the compiler thinks is
-        // reasonable.
-        let mut tmp = [0u8; 16];
-        // SAFETY: This intrinsic requires the `sse2` target
-        // feature, which we have.
-        unsafe { _mm_storeu_si128(tmp.as_mut_ptr().cast(), x) };
-        tmp.reverse();
-        // SAFETY: This intrinsic requires the `sse2` target
-        // feature, which we have.
-        unsafe { _mm_loadu_si128(tmp.as_ptr().cast()) }
-    }
-}
-
-/// # Safety
-///
-/// The SSE3 target feature must be enabled.
-#[inline]
-#[target_feature(enable = "sse3")]
-unsafe fn swap_bytes_sse3(x: __m128i) -> __m128i {
-    // SAFETY: This intrinsic requires the `sse3` target feature,
-    // which we have.
-    unsafe {
-        let mask = _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-        _mm_shuffle_epi8(x, mask)
-    }
+    let mask = _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    _mm_shuffle_epi8(x, mask)
 }
 
 pub(super) type Big<const GHASH: bool> = Backend<GHASH, 8>;
@@ -114,20 +86,24 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     ///
     /// [`Token::supported`] must be true.
     #[inline]
-    #[target_feature(enable = "sse2,pclmulqdq")]
+    #[target_feature(enable = "sse2,ssse3,pclmulqdq")]
     #[allow(clippy::undocumented_unsafe_blocks)]
     pub unsafe fn new(key: &[u8; KEY_SIZE]) -> Self {
         const { assert!(N > 0) }
 
         let h = if GHASH {
-            let key = super::mulx(u128::from_be_bytes(*key)).to_le_bytes();
-            unsafe { _mm_loadu_si128(key.as_ptr().cast()) }
+            #[allow(unused_mut)]
+            let mut key = super::mulx(u128::from_be_bytes(*key)).to_le_bytes();
+            let v = unsafe { _mm_loadu_si128(key.as_ptr().cast()) };
+            #[cfg(feature = "zeroize")]
+            key.zeroize();
+            v
         } else {
             unsafe { _mm_loadu_si128(key.as_ptr().cast()) }
         };
         let h = {
             let mut prev = h;
-            let mut pow: [__m128i; N] = array::from_fn(|_| unsafe { _mm_setzero_si128() });
+            let mut pow: [__m128i; N] = array::from_fn(|_| _mm_setzero_si128());
             for (i, v) in pow.iter_mut().rev().enumerate() {
                 *v = h;
                 if i > 0 {
@@ -138,7 +114,7 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
             pow
         };
         Self {
-            y: unsafe { _mm_setzero_si128() },
+            y: _mm_setzero_si128(),
             h,
         }
     }
@@ -147,7 +123,7 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     ///
     /// [`Token::supported`] must be true.
     #[inline]
-    #[target_feature(enable = "sse2,pclmulqdq")]
+    #[target_feature(enable = "sse2,ssse3,pclmulqdq")]
     #[allow(
         clippy::arithmetic_side_effects,
         clippy::indexing_slicing,
@@ -171,18 +147,18 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     ///
     /// [`Token::supported`] must be true.
     #[inline]
-    #[target_feature(enable = "sse2,pclmulqdq")]
+    #[target_feature(enable = "sse2,ssse3,pclmulqdq")]
     #[allow(clippy::undocumented_unsafe_blocks)]
     pub unsafe fn update_blocks(&mut self, mut blocks: &[[u8; BLOCK_SIZE]]) {
         const { assert!(N > 0) }
 
-        if self.h.len() == 8 {
+        if N == 8 {
             let (head, tail) = super::as_chunks::<_, N>(blocks);
 
             for chunk in head {
-                let mut h = unsafe { _mm_setzero_si128() };
-                let mut m = unsafe { _mm_setzero_si128() };
-                let mut l = unsafe { _mm_setzero_si128() };
+                let mut h = _mm_setzero_si128();
+                let mut m = _mm_setzero_si128();
+                let mut l = _mm_setzero_si128();
 
                 macro_rules! karatsuba_xor {
                     ($i:expr) => {
@@ -230,25 +206,21 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     ///
     /// [`Token::supported`] must be true.
     #[inline]
-    #[target_feature(enable = "sse2")]
+    #[target_feature(enable = "sse2,ssse3")]
     pub unsafe fn tag(&self) -> [u8; 16] {
         let mut tag = [0u8; 16];
 
-        let y = if GHASH && cfg!(target_feature = "sse3") {
-            // SAFETY: This intrinsic requires the `sse3` target
-            // feature, which we have.
-            unsafe { swap_bytes_sse3(self.y) }
+        let y = if GHASH {
+            // SAFETY: Caller guarantees `sse2` and `ssse3` are
+            // enabled.
+            unsafe { swap_bytes(self.y) }
         } else {
             self.y
         };
 
-        // SAFETY: This intrinsic requires the `sse2` target
-        // feature, which we have.
+        // SAFETY: `tag` is a 16-byte buffer valid for unaligned
+        // writes, and `sse2` is enabled.
         unsafe { _mm_storeu_si128(tag.as_mut_ptr().cast(), y) }
-
-        if GHASH && !cfg!(target_feature = "sse3") {
-            tag.reverse()
-        }
 
         tag
     }
@@ -263,6 +235,15 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     #[cfg(feature = "experimental")]
     pub fn reset(&mut self, y: FieldElement) {
         self.y = y.0;
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl<const GHASH: bool, const N: usize> Zeroize for Backend<GHASH, N> {
+    #[inline]
+    fn zeroize(&mut self) {
+        self.y.zeroize();
+        self.h.zeroize();
     }
 }
 
@@ -364,7 +345,7 @@ unsafe fn karatsuba2(h: __m128i, m: __m128i, l: __m128i) -> (__m128i, __m128i) {
     // l1 ^= m0      // = l1^(m0^l0^h0)
     // h0 ^= l0 ^ m1 // = h0^(l0^m1^l1^h1)
     // h1 ^= l1      // = h1^(l1^m0^l0^h0)
-    let t = unsafe {
+    let t = {
         //   {m0, m1} ^ {l1, h0}
         // = {m0^l1, m1^h0}
         let t0 = {
@@ -388,17 +369,17 @@ unsafe fn karatsuba2(h: __m128i, m: __m128i, l: __m128i) -> (__m128i, __m128i) {
     };
 
     // {m0^l1^h0^l0, l0}
-    let x01 = unsafe { _mm_unpacklo_epi64(l, t) };
+    let x01 = _mm_unpacklo_epi64(l, t);
 
     // {h1, m1^h0^h1^l1}
-    let x23 = unsafe { _mm_castps_si128(_mm_movehl_ps(_mm_castsi128_ps(h), _mm_castsi128_ps(t))) };
+    let x23 = _mm_castps_si128(_mm_movehl_ps(_mm_castsi128_ps(h), _mm_castsi128_ps(t)));
 
     (x23, x01)
 }
 
 /// # Safety
 ///
-/// The SSE2 and pclmulqdq target features must be enavled.
+/// The SSE2 and pclmulqdq target features must be enabled.
 #[inline]
 #[target_feature(enable = "sse2,pclmulqdq")]
 #[allow(clippy::undocumented_unsafe_blocks, reason = "Too many unsafe blocks.")]
@@ -412,9 +393,9 @@ unsafe fn mont_reduce(x23: __m128i, x01: __m128i) -> __m128i {
     static POLY: u128 = 1 << 127 | 1 << 126 | 1 << 121 | 1 << 63 | 1 << 62 | 1 << 57;
     let poly = unsafe { _mm_loadu_si128(ptr::addr_of!(POLY).cast()) };
     let a = unsafe { pmull(x01, poly) };
-    let b = unsafe { _mm_xor_si128(x01, _mm_shuffle_epi32(a, 0x4e)) };
+    let b = _mm_xor_si128(x01, _mm_shuffle_epi32(a, 0x4e));
     let c = unsafe { pmull2(b, poly) };
-    unsafe { _mm_xor_si128(x23, _mm_xor_si128(c, b)) }
+    _mm_xor_si128(x23, _mm_xor_si128(c, b))
 }
 
 /// Multiplies the low bits in `a` and `b`.
@@ -425,20 +406,16 @@ unsafe fn mont_reduce(x23: __m128i, x01: __m128i) -> __m128i {
 #[inline]
 #[target_feature(enable = "sse2,pclmulqdq")]
 unsafe fn pmull(a: __m128i, b: __m128i) -> __m128i {
-    // SAFETY: This requires the `sse2` and `pclmulqdq` features
-    // which we have.
-    unsafe { _mm_clmulepi64_si128(a, b, 0x00) }
+    _mm_clmulepi64_si128(a, b, 0x00)
 }
 
 /// Multiplies the high bits in `a` and `b`.
 ///
 /// # Safety
 ///
-/// The SSE2 and pclmulqdq target features must be enavled.
+/// The SSE2 and pclmulqdq target features must be enabled.
 #[inline]
 #[target_feature(enable = "sse2,pclmulqdq")]
 unsafe fn pmull2(a: __m128i, b: __m128i) -> __m128i {
-    // SAFETY: This requires the `sse2` and `pclmulqdq` features
-    // which we have.
-    unsafe { _mm_clmulepi64_si128(a, b, 0x11) }
+    _mm_clmulepi64_si128(a, b, 0x11)
 }

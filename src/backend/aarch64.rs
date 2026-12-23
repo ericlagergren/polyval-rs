@@ -3,6 +3,7 @@
 #![cfg(all(
     not(feature = "soft"),
     target_arch = "aarch64",
+    target_endian = "little",
     target_feature = "neon",
 ))]
 
@@ -72,8 +73,12 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
         const { assert!(N > 0) }
 
         let h = if GHASH {
-            let key = super::mulx(u128::from_be_bytes(*key)).to_le_bytes();
-            unsafe { vld1q_u8(key.as_ptr()) }
+            #[allow(unused_mut)]
+            let mut key = super::mulx(u128::from_be_bytes(*key)).to_le_bytes();
+            let v = unsafe { vld1q_u8(key.as_ptr()) };
+            #[cfg(feature = "zeroize")]
+            key.zeroize();
+            v
         } else {
             unsafe { vld1q_u8(key.as_ptr()) }
         };
@@ -128,7 +133,7 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     pub unsafe fn update_blocks(&mut self, mut blocks: &[[u8; BLOCK_SIZE]]) {
         const { assert!(N > 0) }
 
-        if self.h.len() == 8 {
+        if N == 8 {
             let (head, tail) = super::as_chunks::<_, N>(blocks);
 
             for chunk in head {
@@ -210,6 +215,15 @@ impl<const GHASH: bool, const N: usize> Backend<GHASH, N> {
     #[cfg(feature = "experimental")]
     pub fn reset(&mut self, y: FieldElement) {
         self.y = y.0;
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl<const GHASH: bool, const N: usize> Zeroize for Backend<GHASH, N> {
+    #[inline]
+    fn zeroize(&mut self) {
+        self.y.zeroize();
+        self.h.zeroize();
     }
 }
 

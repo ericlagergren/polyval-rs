@@ -1,6 +1,6 @@
 [package]
 name = "polyhash"
-version = "0.4.0"
+version = "0.4.1"
 description = """
 POLYVAL and GHASH per RFC 8452.
 """
@@ -59,7 +59,7 @@ zeroize = ["dep:zeroize"]
 [dependencies]
 cfg-if = { version = "1", default-features = false }
 subtle = { version = "2.6", default-features = false, features = ["core_hint_black_box"] }
-zeroize = { version = "1.8", default-features = false, optional = true }
+zeroize = { version = "1.8.1", default-features = false, optional = true }
 
 [target.'cfg(any(target_arch = "aarch64", target_arch = "x86_64", target_arch = "x86"))'.dependencies]
 cpufeatures = { version = "0.3", default-features = false }
